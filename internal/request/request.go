@@ -4,21 +4,26 @@ import (
 	"bytes"
 	"errors"
 	"io"
+    "strconv"
+
+	"github.com/shemaIkuzwe/internal/headers"
 )
 
 type parserState string
 
 const (
-	stateInit  parserState = "init"
-	stateDone  parserState = "done"
-	stateError parserState = "error"
+	stateInit   parserState = "init"
+	stateDone   parserState = "done"
+	stateBody   parserState = "body"
+	stateHeader parserState = "headers"
+	stateError  parserState = "error"
 )
 
 type Request struct {
 	RequestLine RequestLine
+	Headers     *headers.Headers
+	Body        string
 	state       parserState
-	// Headers     map[string]string
-	// body        []byte
 }
 type RequestLine struct {
 	HttpVersion   string
@@ -53,10 +58,23 @@ func parseRequestLine(b []byte) (*RequestLine, int, error) {
 	return rl, read, nil
 
 }
+func getInt(headers *headers.Headers, name string, defaultValue int) int {
+	val, exists := headers.Get(name)
+	if !exists {
+		return defaultValue
+	}
+	value, err := strconv.Atoi(val)
+	if err != nil {
+		return defaultValue
+	}
+	return value
+}
 
 func newRequest() *Request {
 	return &Request{
-		state: stateInit,
+		state:   stateInit,
+		Headers: headers.NewHeaders(),
+		Body:    "",
 	}
 }
 func RequestFromReader(r io.Reader) (*Request, error) {
@@ -80,13 +98,22 @@ func RequestFromReader(r io.Reader) (*Request, error) {
 	return request, nil
 }
 
+func (r *Request) hasBody() bool {
+	length := getInt(r.Headers, "content-length", 0)
+	return length > 0
+}
+
 func (r *Request) parse(data []byte) (int, error) {
 	read := 0
 outer:
 	for {
+		currData := data[read:]
+		if len(currData) == 0 {
+			break outer
+		}
 		switch r.state {
 		case stateInit:
-			rl, n, err := parseRequestLine(data[read:])
+			rl, n, err := parseRequestLine(currData)
 			if err != nil {
 				r.state = stateError
 				return 0, err
@@ -96,9 +123,46 @@ outer:
 			}
 			r.RequestLine = *rl
 			read += n
-			r.state = stateDone
+			r.state = stateHeader
+
+		case stateHeader:
+			n, done, err := r.Headers.Parse(currData)
+			if err != nil {
+				r.state = stateError
+				return 0, err
+			}
+			if n == 0 {
+				break outer
+			}
+			read += n
+			if done {
+				if r.hasBody() {
+					r.state = stateBody
+
+				} else {
+					r.state = stateDone
+				}
+			}
+		case stateBody:
+			length := getInt(r.Headers, "content-length", 0)
+			if length == 0 {
+				panic("Chunked not implemented")
+			}
+			remaining := min(length-len(r.Body), len(currData))
+			r.Body += string(currData[:remaining])
+			read += remaining
+			if len(r.Body) == length {
+				r.state = stateDone
+			}
+			if remaining == 0 && len(r.Body) != length {
+              r.state=stateError
+			  return  0,errors.New("Your body have shorter content")
+			}
 		case stateDone:
 			break outer
+
+		default:
+			panic("Something went wrong")
 		}
 	}
 	return read, nil

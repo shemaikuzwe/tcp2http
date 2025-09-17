@@ -1,55 +1,37 @@
 package main
 
 import (
-	"bytes"
 	"fmt"
-	"io"
 	"log"
 	"net"
+
+	"github.com/shemaIkuzwe/internal/request"
 )
 
-func getLinesChannel(f io.ReadCloser) <-chan string {
-	out := make(chan string)
-	go func() {
-		defer f.Close()
-		defer close(out)
-
-		s := ""
-		for {
-			data := make([]byte, 8)
-			n, err := f.Read(data)
-			if err == io.EOF {
-				break
-			}
-			if err != nil {
-				break
-			}
-			currData := data[:n]
-			if i := bytes.IndexByte(currData, '\n'); i != -1 {
-				s += string(currData[:i])
-				currData = currData[i+1:]
-				out <- s
-				s = ""
-			}
-			s += string(currData)
-		}
-	}()
-	return out
-}
 func main() {
-	listener, err := net.Listen("tcp",":42069")
+	listener, err := net.Listen("tcp", ":42069")
 	if err != nil {
-		log.Fatal("un able to implement tcp conn")
+		log.Fatal("unable to implement tcp conn")
 	}
 	for {
 		conn, err := listener.Accept()
 		if err != nil {
-			log.Fatal("un able to implement tcp conn")
+			log.Fatal("unable to implement tcp conn")
 		}
-		lines := getLinesChannel(conn)
-		for line := range lines {
-			fmt.Printf("read: %s\n\n", line)
+		r, err := request.RequestFromReader(conn)
+		if err != nil {
+			log.Fatal("error with the request")
 		}
+		fmt.Printf("Request Line:\n")
+		fmt.Printf("- Method: %s\n", r.RequestLine.Method)
+		fmt.Printf("- Target: %s\n", r.RequestLine.RequestTarget)
+		fmt.Printf("- Version: %s\n", r.RequestLine.HttpVersion)
+		fmt.Printf("Headers:\n")
+		r.Headers.ForEach(func(n, v string) {
+			fmt.Printf("- %s: %s\n",n,v)
+		})
+		fmt.Println("Body:")
+		fmt.Println(r.Body)
 	}
 
 }
