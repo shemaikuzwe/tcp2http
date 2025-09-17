@@ -31,6 +31,10 @@ func (h *Headers) ForEach(cb func(n, v string)) {
 func (h *Headers) Replace(name string, value string) {
 	key := strings.ToLower(name)
 	h.Headers[key] = value
+}	
+func (h *Headers) Delete(name string) {
+	key := strings.ToLower(name)
+	delete(h.Headers, key)
 
 }
 func (h *Headers) Set(name string, value string) {

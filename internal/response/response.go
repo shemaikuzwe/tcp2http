@@ -33,7 +33,6 @@ func GetDefaultHeaders(contentLen int) *headers.Headers {
 	h.Set("Content-Length", fmt.Sprint(contentLen))
 	h.Set("Connection", "Close")
 	h.Set("Content-Type", "text/plain")
-
 	return h
 }
 
@@ -69,4 +68,10 @@ func (w *Writer) WriteHeader(h *headers.Headers) error {
 func (w *Writer) WriteBody(p []byte) error {
 	_, err := w.Writer.Write(p)
 	return err
+}
+
+func (w *Writer) Send(StatusCode StatusCode, headers *headers.Headers, body []byte) {
+	w.WriteStatusLine(StatusCode)
+	w.WriteHeader(headers)
+	w.WriteBody(body)
 }
